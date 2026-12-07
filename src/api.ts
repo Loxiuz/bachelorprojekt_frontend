@@ -30,3 +30,8 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     credentials: 'include',
   })
 }
+
+export async function acknowledgeAlarm(alarmId: string): Promise<void> {
+  const res = await apiFetch(`/alarms/${alarmId}/acknowledge`, { method: 'POST' })
+  if (!res.ok) throw new Error(`Failed to acknowledge alarm: ${res.status}`)
+}
