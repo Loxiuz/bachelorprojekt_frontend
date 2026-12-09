@@ -4,7 +4,6 @@ export interface UserPermissions {
   role: string
   username: string
   permissions: string[]
-  tenantId: string
 }
 
 export async function login(username: string, password: string): Promise<void> {
