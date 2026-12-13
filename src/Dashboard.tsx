@@ -37,6 +37,8 @@ function deriveDeviceStatuses(activities: ActivityListItemResponse[]): DeviceSta
     return [...byDevice.values()]
 }
 
+const REFRESH_INTERVAL_MS = 5_000
+
 export function Dashboard() {
     const [activities, setActivities] = useState<ActivityListItemResponse[] | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -52,6 +54,9 @@ export function Dashboard() {
 
     useEffect(() => {
         void load()
+
+        const id = setInterval(() => void load(), REFRESH_INTERVAL_MS)
+        return () => clearInterval(id)
     }, [])
 
     const devices = activities ? deriveDeviceStatuses(activities) : null
