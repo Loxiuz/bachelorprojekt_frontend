@@ -1,52 +1,107 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { apiFetch } from './api.ts'
 import { fetchActivities, type ActivityListItemResponse } from './Activities.tsx'
 
-type DeviceStatusLevel = 'ok' | 'warning' | 'critical'
-
-interface DeviceStatus {
-    deviceId: string
-    deviceName: string | null
-    status: DeviceStatusLevel
-    activeAlarmsCount: number
+interface DoorDeviceStatus {
+    readAt: string
+    batteryLevel: number
+    isOnline: boolean
+    locked: boolean
+    doorOpen: boolean
 }
 
-// Derived client-side from recent activities until a dedicated device status endpoint exists.
-function deriveDeviceStatuses(activities: ActivityListItemResponse[]): DeviceStatus[] {
-    const byDevice = new Map<string, DeviceStatus>()
+interface EntryPhoneDeviceStatus {
+    readAt: string
+    batteryLevel: number
+    isOnline: boolean
+    signalStrength: number
+    status: string
+}
 
-    for (const item of activities) {
-        if (!item.deviceId) continue
-        const existing = byDevice.get(item.deviceId)
+interface DeviceStatusEntry<T> {
+    deviceId: string
+    deviceStatus: T
+}
 
-        const isAlarm = item.category === 'ALARM'
-        if (!isAlarm) continue
+interface DoorStatusResponse {
+    doorId: string
+    digitalDoorStatus: DeviceStatusEntry<DoorDeviceStatus>
+    entryPhoneStatus: DeviceStatusEntry<EntryPhoneDeviceStatus> | null
+}
 
-        let status: DeviceStatusLevel = existing?.status ?? 'ok'
-        if (!item.acknowledged && isAlarm) status = 'critical'
-        else if (!item.acknowledged && status !== 'critical') status = 'warning'
-
-        byDevice.set(item.deviceId, {
-            deviceId: item.deviceId,
-            deviceName: item.deviceName ?? existing?.deviceName ?? null,
-            status,
-            activeAlarmsCount: (existing?.activeAlarmsCount ?? 0) + (!item.acknowledged ? 1 : 0),
-        })
-    }
-
-    return [...byDevice.values()]
+async function fetchDoorStatuses(): Promise<DoorStatusResponse[]> {
+    const res = await apiFetch('/statuses/all/current')
+    if (!res.ok) throw new Error(`Failed to fetch device statuses: ${res.status}`)
+    return res.json()
 }
 
 const REFRESH_INTERVAL_MS = 5_000
 
+function StatusRow({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="status-row">
+            <span className="status-label">{label}</span>
+            <span className="status-value">{children}</span>
+        </div>
+    )
+}
+
+function OnlineBadge({ isOnline }: { isOnline: boolean }) {
+    return <span className={`badge ${isOnline ? 'badge-ack' : 'badge-unack'}`}>{isOnline ? 'Online' : 'Offline'}</span>
+}
+
+function BatteryLevel({ level }: { level: number }) {
+    const className = level <= 20 ? 'battery-critical' : level <= 50 ? 'battery-warning' : 'battery-ok'
+    return <span className={className}>{level}%</span>
+}
+
+function DoorStatusDetails({ status }: { status: DoorDeviceStatus }) {
+    return (
+        <>
+            <StatusRow label="Online">
+                <OnlineBadge isOnline={status.isOnline} />
+            </StatusRow>
+            <StatusRow label="Locked">{status.locked ? 'Locked' : 'Unlocked'}</StatusRow>
+            <StatusRow label="Door">{status.doorOpen ? 'Open' : 'Closed'}</StatusRow>
+            <StatusRow label="Battery">
+                <BatteryLevel level={status.batteryLevel} />
+            </StatusRow>
+            <StatusRow label="Last update">{new Date(status.readAt).toLocaleString()}</StatusRow>
+        </>
+    )
+}
+
+function EntryPhoneStatusDetails({ status }: { status: EntryPhoneDeviceStatus }) {
+    return (
+        <>
+            <StatusRow label="Online">
+                <OnlineBadge isOnline={status.isOnline} />
+            </StatusRow>
+            <StatusRow label="Status">{status.status}</StatusRow>
+            <StatusRow label="Signal">{status.signalStrength}%</StatusRow>
+            <StatusRow label="Battery">
+                <BatteryLevel level={status.batteryLevel} />
+            </StatusRow>
+            <StatusRow label="Last update">{new Date(status.readAt).toLocaleString()}</StatusRow>
+        </>
+    )
+}
+
 export function Dashboard() {
     const [activities, setActivities] = useState<ActivityListItemResponse[] | null>(null)
+    const [doorStatuses, setDoorStatuses] = useState<DoorStatusResponse[] | null>(null)
     const [error, setError] = useState<string | null>(null)
 
     async function load() {
         setError(null)
         try {
-            setActivities(await fetchActivities('all', ''))
+            const [activitiesResult, doorStatusesResult] = await Promise.all([
+                fetchActivities('all', ''),
+                fetchDoorStatuses(),
+            ])
+            setActivities(activitiesResult)
+            setDoorStatuses(doorStatusesResult)
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load dashboard')
         }
@@ -59,9 +114,9 @@ export function Dashboard() {
         return () => clearInterval(id)
     }, [])
 
-    const devices = activities ? deriveDeviceStatuses(activities) : null
     const activeAlarms = activities?.filter((a) => a.category === 'ALARM' && !a.acknowledged).length ?? 0
     const recent = activities ? [...activities].sort((a, b) => b.when.localeCompare(a.when)).slice(0, 8) : null
+    const loaded = activities && doorStatuses
 
     return (
         <section id="dashboard">
@@ -73,34 +128,45 @@ export function Dashboard() {
             </header>
 
             {error && <p className="error">{error}</p>}
-            {!error && !activities && <p>Loading dashboard...</p>}
+            {!error && !loaded && <p>Loading dashboard...</p>}
 
-            {!error && activities && (
+            {!error && loaded && (
                 <>
                     <div className="stats-row">
-                        <div className="stat-tile">
-                            <span className="stat-value">{devices?.length ?? 0}</span>
-                            <span className="stat-label">Devices</span>
-                        </div>
                         <div className="stat-tile">
                             <span className="stat-value stat-critical">{activeAlarms}</span>
                             <span className="stat-label">Active alarms</span>
                         </div>
                     </div>
 
-                    {devices?.length === 0 && <p className="empty">No device activity yet.</p>}
-                    {devices && devices.length > 0 && (
+                    {doorStatuses?.length === 0 && <p className="empty">No device status yet.</p>}
+                    {doorStatuses && doorStatuses.length > 0 && (
                         <div className="device-grid">
-                            {devices.map((device) => (
-                                <div className="device-card" key={device.deviceId}>
+                            {doorStatuses.map((door) => (
+                                <div className="device-card" key={door.doorId}>
                                     <div className="device-card-header">
-                                        <span className={`status-dot status-${device.status}`} />
-                                        <span className="device-name">{device.deviceName ?? device.deviceId}</span>
+                                        <span className="device-name">Door {door.doorId}</span>
                                     </div>
-                                    <div className="device-id">{device.deviceId}</div>
-                                    <div className="device-card-footer">
-                                        {device.activeAlarmsCount > 0 && (
-                                            <span className="badge badge-unack">{device.activeAlarmsCount} unacked</span>
+                                    <div className="device-panels">
+                                        <div className="device-panel">
+                                            <div className="device-card-header">
+                                                <span className="device-name">Digital door</span>
+                                            </div>
+                                            <div className="device-id">{door.digitalDoorStatus.deviceId}</div>
+                                            <div className="device-card-footer">
+                                                <DoorStatusDetails status={door.digitalDoorStatus.deviceStatus} />
+                                            </div>
+                                        </div>
+                                        {door.entryPhoneStatus && (
+                                            <div className="device-panel">
+                                                <div className="device-card-header">
+                                                    <span className="device-name">Entry phone</span>
+                                                </div>
+                                                <div className="device-id">{door.entryPhoneStatus.deviceId}</div>
+                                                <div className="device-card-footer">
+                                                    <EntryPhoneStatusDetails status={door.entryPhoneStatus.deviceStatus} />
+                                                </div>
+                                            </div>
                                         )}
                                     </div>
                                 </div>

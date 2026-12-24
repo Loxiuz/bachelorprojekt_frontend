@@ -80,7 +80,7 @@ p {
 }
 
 #app {
-  width: 1000px;
+  width: 1300px;
   max-width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
@@ -246,17 +246,36 @@ p {
 
 .device-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, 1fr);
   gap: 16px;
 }
 
 .device-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
+}
+
+.device-panels {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+}
+
+.device-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.device-panel + .device-panel {
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
 }
 
 .device-card-header {
@@ -272,10 +291,38 @@ p {
 
 .device-card-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 6px;
   font-size: 13px;
   color: var(--text);
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.status-label {
+  color: var(--text);
+}
+
+.status-value {
+  color: var(--text-h);
+  font-weight: 500;
+}
+
+.battery-ok {
+  color: var(--ok);
+}
+
+.battery-warning {
+  color: var(--warning);
+}
+
+.battery-critical {
+  color: var(--critical);
 }
 
 .alarms-header {
@@ -335,7 +382,8 @@ p {
 
 .device-id {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 11px;
+  word-break: break-all;
 }
 
 .badge {
