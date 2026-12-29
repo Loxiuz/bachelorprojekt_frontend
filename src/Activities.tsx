@@ -26,8 +26,17 @@ function isActivityTab(value: string): value is ActivityTab {
     return TABS.some((t) => t.value === value)
 }
 
-export async function fetchActivities(tab: ActivityTab, q: string): Promise<ActivityListItemResponse[]> {
-    const res = await apiFetch(`/activities?tab=${tab}&q=${encodeURIComponent(q)}`)
+export const ACTIVITIES_PAGE_SIZE = 20
+
+export async function fetchActivities(
+    tab: ActivityTab,
+    q: string,
+    page = 0,
+    size = ACTIVITIES_PAGE_SIZE,
+): Promise<ActivityListItemResponse[]> {
+    const res = await apiFetch(
+        `/activities?tab=${tab}&q=${encodeURIComponent(q)}&page=${page}&size=${size}`,
+    )
     if (!res.ok) throw new Error(`Failed to fetch activities: ${res.status}`)
     return res.json()
 }
@@ -37,6 +46,8 @@ export function Activities() {
     const tabParam = searchParams.get('tab') ?? 'all'
     const tab: ActivityTab = isActivityTab(tabParam) ? tabParam : 'all'
     const q = searchParams.get('q') ?? ''
+    const pageParam = Number.parseInt(searchParams.get('page') ?? '0', 10)
+    const page = Number.isNaN(pageParam) || pageParam < 0 ? 0 : pageParam
 
     const [searchInput, setSearchInput] = useState(q)
     const [activities, setActivities] = useState<ActivityListItemResponse[] | null>(null)
@@ -55,6 +66,7 @@ export function Activities() {
             setSearchParams((prev) => {
                 const next = new URLSearchParams(prev)
                 next.set('q', searchInput)
+                next.delete('page')
                 return next
             })
         }, 300)
@@ -65,7 +77,7 @@ export function Activities() {
     async function load() {
         setError(null)
         try {
-            setActivities(await fetchActivities(tab, q))
+            setActivities(await fetchActivities(tab, q, page, ACTIVITIES_PAGE_SIZE))
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to load activities')
         }
@@ -74,12 +86,22 @@ export function Activities() {
     useEffect(() => {
         void load()
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [tab, q])
+    }, [tab, q, page])
 
     function selectTab(value: ActivityTab) {
         setSearchParams((prev) => {
             const next = new URLSearchParams(prev)
             next.set('tab', value)
+            next.delete('page')
+            return next
+        })
+    }
+
+    function goToPage(nextPage: number) {
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev)
+            if (nextPage <= 0) next.delete('page')
+            else next.set('page', String(nextPage))
             return next
         })
     }
@@ -178,6 +200,18 @@ export function Activities() {
                         })}
                     </tbody>
                 </table>
+            )}
+
+            {!error && sorted && (page > 0 || sorted.length === ACTIVITIES_PAGE_SIZE) && (
+                <div className="pagination">
+                    <button onClick={() => goToPage(page - 1)} disabled={page === 0}>
+                        Previous
+                    </button>
+                    <span>Page {page + 1}</span>
+                    <button onClick={() => goToPage(page + 1)} disabled={sorted.length < ACTIVITIES_PAGE_SIZE}>
+                        Next
+                    </button>
+                </div>
             )}
         </section>
     )
